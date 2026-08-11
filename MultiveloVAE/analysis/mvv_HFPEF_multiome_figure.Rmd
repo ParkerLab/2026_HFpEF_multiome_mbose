@@ -1,0 +1,649 @@
+---
+title: "Enrichment of SR genes in coupled repressed gemes in HFPEF vs no HFPEF"
+author: "`r Sys.getenv('USER')`"
+date: "`r Sys.Date()`"
+output:
+        bookdown::html_document2:
+            theme: readable
+            toc: true
+            toc_float: true
+            number_sections: true
+            fig_caption: true
+            keep_md: false
+---
+
+<!--
+srun --nodes=1 --time=24:00:00 --mem=20GB --pty bash -i
+
+mls
+
+output_loc="/scratch/cgates_root/cgates1/ncarruth/multivelo/multivelovae/multiome/output/followup/figure"
+
+singularity exec --bind /nfs:/nfs docker://umichbfxcore/proteomics_env:ono_cu1 Rscript -e \
+    "rmarkdown::render('multivelovae/multiome/scripts/mvv_HFPEF_multiome_figure.Rmd', output_dir = commandArgs(trailingOnly=TRUE)[1])" ${output_loc}
+-->
+
+*Contact:*
+
+* Nick Carruthers, <ncarruth@umich.edu>
+
+
+```{r setup, include = FALSE}
+knitr::opts_chunk$set(echo = FALSE, message = FALSE, warning = FALSE)
+```
+
+```{r include = FALSE}
+library(tidyverse)
+library(kableExtra)
+library(ggrepel)
+library(plotly)
+library(UpSetR)
+library(cowplot)
+
+theme_set(theme_bw(base_size = 7))
+
+## From Color Universal Design (CUD): https://jfly.uni-koeln.de/color/
+okabe_ito <- c("#E69F00", "#56B4E9", "#009E73", "#0072B2", "#F0E442",
+  "#0072B2", "#D55E00", "#CC79A7", "#000000")
+```
+
+```{r}
+
+my_params <- list()
+if (interactive()) {
+  my_params$output_dir <- "/scratch/cgates_root/cgates1/ncarruth/multivelo/multivelovae/multiome/output/followup/figure"
+} else {
+  args <- commandArgs(trailingOnly = TRUE)
+  my_params$output_dir <- args[1]
+}
+```
+
+
+```{r}
+Type1_genes <- c('AKAP633', 'CAMK2D34', 'CASQ239', 'CCR342', 'ITPR243', 'MCU45', 'MYH7B', 'NFATC3', 'PPP3CA', 'PPP3CB')
+Reversal_genes <- c('NRAP', 'PDLIM3', 'MYOT', 'CSRP3', 'ANKRD2', 'TMOD1', 'OBSCN', 'ABLIM1', 'SORBS1', 'PDLIM3', 'PDLIM5', 'PXN', 'LPP', 'SORBS1', 'CS79', 'NNT', 'MH1', 'BCKDHB', 'MCCC1', 'MCEE', 'PANK1')
+
+string_res <- read.delim("/scratch/cgates_root/cgates1/ncarruth/multivelo/multivelovae/multiome/output/followup/string_res/enrichment.Component.tsv")
+SR_genes <- string_res |>
+  filter(term.description == "Sarcoplasmic reticulum") |>
+  pull(matching.proteins.in.your.input..labels.) |>
+  strsplit(",") |>
+  unlist()
+
+fiber_genes <- string_res |>
+  filter(term.description == "Contractile fiber") |>
+  pull(matching.proteins.in.your.input..labels.) |>
+  strsplit(",") |>
+  unlist()
+
+
+
+```
+
+```{r}
+string_res |>
+  select(term.description, genes.mapped, genes.in.set, enrichment.score, direction, false.discovery.rate) |>
+  arrange(false.discovery.rate) |>
+  kable(digits = 3, col.names = c("Term", "Genes Mapped", "Genes in Set", "Enrichment Score", "Direction", "FDR")) |>
+  kable_styling(bootstrap_options = c("striped", "hover", "condensed"), font_size = 11)
+
+
+```
+
+```{r params}
+mv_base   <- "/scratch/cgates_root/cgates1/ncarruth/multivelo/multivelovae/multiome/output/Multiome/07_06_2026"
+mast_base <- "/scratch/cgates_root/cgates1/ncarruth/multivelo/Maya_results/MAST"
+
+frac_params <- list(
+  list(label = "Coupled repression", diff_col = "frac_coupled_repression_diff")
+)
+
+save_combined_csv <- function(coupling, mast, out_path) {
+  combined <- inner_join(
+    coupling,
+    mast |> select(Gene, mast_log2FC = log2FC, mast_pvalue = pvalue, mast_fdr = fdr),
+    by = c("gene" = "Gene")
+  )
+  write_csv(combined, out_path)
+  combined
+}
+
+```
+
+# MAST vs MultiVelo coupling/decoupling fractions, HFPEF vs non HFPEF, type 1 and type 1s
+
+```{r load-comparison-data}
+mv_path   <- file.path(mv_base, "HFPEF_v_noHFPEF_Type_1_Type_1s", "Multiome_coupling_decoupling_fractions_vae.csv")
+mast_path <- file.path(mast_base, "Healthy.v.Disease", "Type_1.1s_Healthy.v.Disease.mast.results.tsv")
+
+coupling <- read_csv(mv_path, show_col_types = FALSE)
+mast     <- read_tsv(mast_path, show_col_types = FALSE)
+
+combined <- inner_join(mast, coupling, by = c("Gene" = "gene"))
+
+long_df <- map_dfr(frac_params, function(p) {
+    combined |>
+      transmute(
+        Gene,
+        mast_log2fc          = log2FC,
+        mast_fdr             = fdr,
+        mast_signed_log_pval = sign(log2FC) * -1 * log10(pvalue),
+        frac_diff            = .data[[p$diff_col]],
+        mast_sig             = fdr < 0.05,
+        parameter            = p$label
+      )
+  }) |>
+  mutate(
+    parameter   = factor(parameter, levels = map_chr(frac_params, "label")),
+    gene_group  = case_when(
+      Gene %in% SR_genes ~ "SR gene",
+      TRUE               ~ "Other"
+    ),
+    gene_group = factor(gene_group, levels = c("Other", "SR gene"))
+  )
+label_genes <- long_df |> filter(gene_group == "SR gene") |> distinct(Gene, parameter, .keep_all = TRUE)
+
+save_combined_csv(coupling, mast, file.path(my_params$output_dir, "coupling_decoupling_with_mast_HFPEF_v_no-HFPEF_type1_1s.csv"))
+```
+
+```{r fig.width=4, fig.height=3}
+long_df_ordered <- long_df |> arrange(gene_group)
+
+p <- ggplot(long_df_ordered, aes(x = mast_log2fc, y = frac_diff, text = Gene)) +
+  geom_point(alpha = 0.5, size = 0.7) +
+  geom_point(data = label_genes, fill = "#56B4E9", alpha = 1, size = 1.5, pch = 21) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  labs(
+    x = "MAST log2 fold change (HFPEF vs no-HFPEF)",
+    y = "Change in fraction coupled repression,\n HFPEF vs noHFPEF",
+  ) +
+  theme(legend.position = "bottom")
+ggplotly(p, tooltip = c("x", "y", "text"))
+ggsave(p, file = file.path(my_params$output_dir, "mast_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_SR_genes.pdf"), width = 4, height = 3)
+ggsave(p, file = file.path(my_params$output_dir, "mast_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_SR_genes.png"), width = 4, height = 3, dpi = 300)
+```
+
+```{r fig.width=4, fig.height=3}
+long_df_ordered <- long_df |> arrange(gene_group)
+
+p <- ggplot(long_df_ordered, aes(x = mast_signed_log_pval, y = frac_diff, text = Gene)) +
+  geom_point(alpha = 0.5, size = 0.7) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  labs(
+    x = "MAST signed log pvalue, HFPEF vs no-HFPEF",
+    y = "Change in fraction coupled repression,\n HFPEF vs noHFPEF",
+  )
+
+ggplotly(p, tooltip = c("x", "y", "text"))
+ggsave(p, file = file.path(my_params$output_dir, "mast_pvalue_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_unlabelled.pdf"), width = 4, height = 3)
+ggsave(p, file = file.path(my_params$output_dir, "mast_pvalue_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_unlabelled.png"), width = 4, height = 3, dpi = 300)
+```
+
+
+```{r frac-panel, fig.width=4, fig.height=3}
+long_df_ordered <- long_df |> arrange(gene_group)
+
+p <- ggplot(long_df_ordered, aes(x = mast_log2fc, y = frac_diff, text = Gene)) +
+  geom_point(alpha = 0.5, size = 0.7) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  labs(
+    x = "MAST log2 fold change, HFPEF vs no-HFPEF",
+    y = "Change in fraction coupled repression,\n HFPEF vs noHFPEF",
+  )
+ggplotly(p, tooltip = c("x", "y", "text"))
+ggsave(p, file = file.path(my_params$output_dir, "mast_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_unlabelled.pdf"), width = 4, height = 3)
+ggsave(p, file = file.path(my_params$output_dir, "mast_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_unlabelled.png"), width = 4, height = 3, dpi = 300)
+```
+
+
+```{r fig.width=4, fig.height=3}
+long_df_ordered <- long_df |> arrange(gene_group)
+
+p <- ggplot(long_df_ordered, aes(x = mast_signed_log_pval, y = frac_diff, text = Gene)) +
+  geom_point(alpha = 0.5, size = 0.7) +
+  geom_point(data = label_genes, fill = "#56B4E9", alpha = 1, size = 1.5, pch = 21) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  labs(
+    x = "MAST signed log pvalue, HFPEF vs no-HFPEF",
+    y = "Change in fraction coupled repression,\n HFPEF vs noHFPEF",
+  )
+
+ggplotly(p, tooltip = c("x", "y", "text"))
+
+ggsave(p, file = file.path(my_params$output_dir, "mast_pvalue_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_SR_genes.pdf"), width = 4, height = 3)
+ggsave(p, file = file.path(my_params$output_dir, "mast_pvalue_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_SR_genes.png"), width = 4, height = 3, dpi = 300)
+```
+
+```{r}
+# Genes with negative signed log pval AND positive frac_diff
+n_total <- nrow(long_df)
+n_target <- sum(long_df$mast_signed_log_pval < 0 & long_df$frac_diff > 0)
+
+cat("Total genes:", n_total, "\n")
+cat("Genes with negative mast_signed_log_pval & positive frac_diff:", n_target, "\n")
+cat("Observed proportion:", round(n_target / n_total, 4), "\n\n")
+
+binom.test(n_target, n_total, p = 0.25, alternative = "two.sided")
+binom.test(n_target, n_total, p = 0.25, alternative = "greater")
+```
+
+```{r}
+# load Maya's enrichment data:  down in HFPEF vs noHFPEF in type1 and type1s
+mayas_enrichment <- read.delim("/scratch/cgates_root/cgates1/ncarruth/multivelo/Maya_results/enrichGO_and_enrichKEGG/down/Healthy.v.Disease/Type_1.1s_Healthy.v.Disease_down.enrich.tsv") |>
+  filter(p.adjust < 0.05)
+me_intersection_list <- strsplit(mayas_enrichment$intersection, "\\/")
+names(me_intersection_list) <- mayas_enrichment$Description
+```
+
+```{r}
+genes_pos_cr <- long_df %>%
+  filter(parameter == "Coupled repression", frac_diff > 0) %>%
+  pull(Gene)
+
+universe <- long_df$Gene  # all tested genes
+
+overlap_df <- imap_dfr(me_intersection_list, \(gs, gs_name) {
+  gs_in_universe <- intersect(gs, universe)
+  overlap       <- intersect(genes_pos_cr, gs_in_universe)
+
+  # Fisher's exact test
+  a <- length(overlap)                                          # pos CR & in gene set
+  b <- length(genes_pos_cr) - a                                # pos CR & not in gene set
+  c <- length(gs_in_universe) - a                              # not pos CR & in gene set
+  d <- length(universe) - a - b - c                            # neither
+
+  ft <- fisher.test(matrix(c(a, b, c, d), nrow = 2))
+
+  tibble(
+    gene_set      = gs_name,
+    gs_size       = length(gs_in_universe),
+    n_overlap     = a,
+    pct_gs        = round(100 * a / length(gs_in_universe), 1),
+    pct_pos_cr    = round(100 * a / length(genes_pos_cr), 1),
+    odds_ratio    = ft$estimate,
+    p_value       = ft$p.value,
+    overlap_genes = paste(sort(overlap), collapse = ", ")
+  )
+}) %>%
+  mutate(fdr = p.adjust(p_value, method = "BH")) %>%
+  left_join(
+    mayas_enrichment %>% select(gene_set = Description, me_pvalue = pvalue, me_padj = p.adjust,
+                                me_fold_enrichment = FoldEnrichment, me_zscore = zScore, me_count = Count),
+    by = "gene_set"
+  ) %>%
+  arrange(fdr, desc(odds_ratio))
+
+write.csv(overlap_df, file = file.path(my_params$output_dir, "overlap_of_HFPEF_coupled_repressed_with_Mayas_decreased.csv"), row.names = FALSE)
+
+
+```
+
+
+```{r}
+Cytoskeleton_genes = me_intersection_list[["Cytoskeleton in muscle cells"]]
+
+label_genes <- long_df |> filter(Gene %in% Cytoskeleton_genes) |> distinct(Gene, parameter, .keep_all = TRUE)
+long_df_ordered <- long_df |> arrange(gene_group)
+
+p <- ggplot(long_df_ordered, aes(x = mast_signed_log_pval, y = frac_diff, text = Gene)) +
+  geom_point(alpha = 0.5, size = 0.7) +
+  geom_point(data = label_genes, fill = "#56B4E9", alpha = 1, size = 1.5, pch = 21) +
+  geom_text_repel(data = label_genes, aes(label = Gene), size = 2.5, max.overlaps = Inf) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  labs(
+    x = "MAST signed log pvalue, HFPEF vs no-HFPEF",
+    y = "Change in fraction coupled repression,\n HFPEF vs noHFPEF")
+
+ggplotly(p, tooltip = c("x", "y", "text"))
+
+ggsave(p, file = file.path(my_params$output_dir, "mast_pvalue_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_Cytoskeleton_in_muscle_cells.pdf"), width = 4, height = 3)
+ggsave(p, file = file.path(my_params$output_dir, "mast_pvalue_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_Cytoskeleton_in_muscle_cells.png"), width = 4, height = 3, dpi = 300)
+
+```
+
+
+```{r}
+target_genes <- c("JPH2", "FSD2", "CASQ1")
+
+label_genes <- long_df |> filter(Gene %in% target_genes) |> distinct(Gene, parameter, .keep_all = TRUE)
+long_df_ordered <- long_df |> arrange(gene_group)
+
+p <- ggplot(long_df_ordered, aes(x = mast_signed_log_pval, y = frac_diff, text = Gene)) +
+  geom_point(color = grey(0.5), alpha = 0.5, size = 0.7) +
+  geom_point(data = label_genes, fill = "#56B4E9", alpha = 1, size = 1.5, pch = 21) +
+  geom_text_repel(data = label_genes, aes(label = Gene), size = 2.5, max.overlaps = Inf) +
+  geom_hline(yintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+  labs(
+    x = "MAST signed -log10 pvalue,\nHFPEF vs healthy control",
+    y = "Change in coupled repression,\n HFPEF vs healthy control")
+
+ggplotly(p, tooltip = c("x", "y", "text"))
+
+ggsave(p, file = file.path(my_params$output_dir, "mast_pvalue_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_followup_genes.pdf"), width = 1.8, height = 1.6)
+ggsave(p, file = file.path(my_params$output_dir, "mast_pvalue_vs_multivelo_coupling_fractions_HFPEF_v_no-HFPEF_type1_1s_followup_genes.png"), width = 1.8, height = 1.6, dpi = 300)
+
+```
+
+# MAST vs MultiVelo differential dynamics, HFPEF vs no-HFPEF, type 1 and type 1s
+
+```{r load-comparison-data-dd}
+mv_path   <- "/scratch/cgates_root/cgates1/ncarruth/multivelo/multivelovae/multiome/output/Multiome/06_10_2026/HFPEF_v_noHFPEF_types1and1s/differential_stats.csv"
+mast_path <- file.path(mast_base, "Healthy.v.Disease", "Type_1.1s_Healthy.v.Disease.mast.results.tsv")
+
+multivelo <- read_csv(mv_path, show_col_types = FALSE) |>
+  rename(gene = ...1)
+
+mast <- read_tsv(mast_path, show_col_types = FALSE)
+
+combined <- inner_join(mast, multivelo, by = c("Gene" = "gene"))
+```
+
+```{r build-long-df-dd}
+params <- list(
+  list(label = "Chromatin state (kc)",      log2_col = "log2_diff_kc",  bf_col = "bayes_factor_kc",  fdr_col = "fdr_kc<0.05"),
+  list(label = "Transcription rate (rho)",    log2_col = "log2_diff_rho", bf_col = "bayes_factor_rho", fdr_col = "fdr_rho<0.05"),
+  list(label = "Chromatin (c)",           log2_col = "log2_fc_c",     bf_col = "bayes_factor_c",   fdr_col = "fdr_c<0.05"),
+  list(label = "Unspliced RNA (u)",       log2_col = "log2_fc_u",     bf_col = "bayes_factor_u",   fdr_col = "fdr_u<0.05"),
+  list(label = "Spliced RNA (s)",         log2_col = "log2_fc_s",     bf_col = "bayes_factor_s",   fdr_col = "fdr_s<0.05"),
+  list(label = "Chromatin velocity (vc)", log2_col = "log2_diff_vc",  bf_col = "bayes_factor_vc",  fdr_col = "fdr_vc<0.05"),
+  list(label = "Unspliced velocity (vu)", log2_col = "log2_diff_vu",  bf_col = "bayes_factor_vu",  fdr_col = "fdr_vu<0.05"),
+  list(label = "Spliced velocity (v)",        log2_col = "log2_diff_v",   bf_col = "bayes_factor_v",   fdr_col = "fdr_v<0.05")
+)
+
+long_df <- map_dfr(params, function(p) {
+  combined |>
+    transmute(
+      Gene,
+      mast_log2fc = log2FC,
+      mast_fdr    = fdr,
+      mv_log2     = .data[[p$log2_col]],
+      mv_bf       = .data[[p$bf_col]],
+      mv_sig      = .data[[p$fdr_col]] == "TRUE",
+      parameter   = p$label
+    )
+}) |>
+  mutate(
+    sig_group = case_when(
+      mast_fdr < 0.05 & mv_sig ~ "Both",
+      mast_fdr < 0.05           ~ "MAST only",
+      mv_sig                    ~ "MultiVelo only",
+      TRUE                      ~ "Neither"
+    ),
+    sig_group = factor(sig_group, levels = c("Neither", "MAST only", "MultiVelo only", "Both")),
+    parameter = factor(parameter, levels = map_chr(params, "label"))
+  )
+```
+
+
+```{r}
+sig_colors <- c(
+  "Neither"       = "grey75",
+  "MAST only"     = "#56B4E9",
+  "MultiVelo only" = "#F0E442",
+  "Both"          = "#D55E00"
+)
+
+## plots for figure
+make_panel <- function(param_label, show_y_label = TRUE) {
+  panel_df <- long_df |> filter(parameter == param_label)
+
+  fit <- lm(mv_log2 ~ mast_log2fc, data = panel_df)
+  r2 <- summary(fit)$r.squared
+  pval <- coef(summary(fit))["mast_log2fc", "Pr(>|t|)"]
+  cat(sprintf("%s: R² = %.3f, p = %.3g\n", param_label, r2, pval))
+
+  stat_label <- sprintf("R² = %.3f\np = %.2e", r2, pval)
+
+  panel_df |>
+    ggplot(aes(x = mv_log2, y = mast_log2fc)) +
+    geom_point(alpha = 0.35, size = 0.7) +
+    geom_hline(yintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+    geom_vline(xintercept = 0, linetype = "dashed", linewidth = 0.3, color = "grey40") +
+    geom_smooth(method = "lm", formula = y ~ x, se = FALSE, color = "black", linewidth = 0.6) +
+    annotate(
+      "text",
+      x = -Inf, y = Inf, label = stat_label,
+      hjust = -0.1, vjust = 1.2, size = 3
+    ) +
+    labs(
+      x     = paste0(param_label, " log2 fold change \n(HFPEF vs healthy control)"),
+      y     = if (show_y_label) "MAST log2 fold change \n(HFPEF vs healthy control)" else NULL
+    )
+}
+
+unspliced_panel <- make_panel("Unspliced RNA (u)")
+spliced_panel <- make_panel("Spliced RNA (s)", show_y_label = FALSE)
+rho_panel  <- make_panel("Transcription rate (rho)", show_y_label = FALSE)
+
+
+combined_panel <- plot_grid(
+    unspliced_panel + theme(legend.position = "none"),
+    spliced_panel + theme(legend.position = "none"),
+    rho_panel + theme(legend.position = "none"),
+    nrow = 1
+  )
+  
+combined_panel
+
+ggsave(file.path(my_params$output_dir, "transcription_rate.pdf"), combined_panel, width = 7.5, height = 2.5)
+ggsave(file.path(my_params$output_dir, "transcription_rate.png"), combined_panel, width = 7.5, height = 2.5, dpi = 300)
+
+```
+
+```{r}
+chrom_state  <- make_panel("Chromatin state (kc)")
+unspliced    <- make_panel("Unspliced RNA (u)", show_y_label = FALSE)
+spliced      <- make_panel("Spliced RNA (s)", show_y_label = FALSE)
+shared_legend <- get_legend(chrom_state)
+
+combined_panel <- plot_grid(
+  plot_grid(
+    chrom_state + theme(legend.position = "none"),
+    unspliced   + theme(legend.position = "none"),
+    spliced     + theme(legend.position = "none"),
+    nrow = 1
+  ),
+  shared_legend,
+  ncol = 1,
+  rel_heights = c(1, 0.1)
+)
+
+combined_panel
+
+ggsave(file.path(my_params$output_dir, "supplemental_chrom_rate_spliced_unspliced.pdf"), combined_panel, width = 9, height = 3.5)
+ggsave(file.path(my_params$output_dir, "supplemental_chrom_rate_spliced_unspliced.png"), combined_panel, width = 9, height = 3.5, dpi = 300)
+
+
+
+```
+
+## Analysis of String results
+
+```{r}
+enrichment_res <- read.delim("/scratch/cgates_root/cgates1/ncarruth/multivelo/enrichment.all.tsv")
+colnames(enrichment_res)[1] <- "category"
+
+volcano_df <- enrichment_res %>%
+  filter(false.discovery.rate < 0.1) %>%
+  mutate(
+    signed_score = if_else(direction == "top", -enrichment.score, enrichment.score),
+    neg_log10_fdr = -log10(false.discovery.rate)
+  )
+
+p <- ggplot(volcano_df, aes(x = signed_score, y = neg_log10_fdr)) +
+  geom_hline(yintercept = -log10(0.01), linetype = "dashed", color = "grey60") +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey60") +
+  geom_point(size = 2) +
+  geom_text_repel(
+    data = volcano_df %>% filter(false.discovery.rate < 0.001),
+    aes(label = term.description), size = 1.8, max.overlaps = 6,
+    min.segment.length = 0, segment.color = "grey40", segment.size = 0.3,
+    box.padding = 0.3
+  ) +
+  labs(
+    x = "Signed enrichment score",
+    y = expression(-log[10]("FDR"))
+  )
+
+p
+
+ggsave(file.path(my_params$output_dir, "supplemental_string_enrichment_volcano.pdf"), p, width = 1.8, height = 1.8)
+ggsave(file.path(my_params$output_dir, "supplemental_string_enrichment_volcano.png"), p, width = 1.8, height = 1.8, dpi = 300)
+```
+
+
+```{r}
+enrichment_res <- read.delim("/scratch/cgates_root/cgates1/ncarruth/multivelo/Coupled_repression_HFPEF_v_noHFPEF_enrichment.all.tsv")
+colnames(enrichment_res)[1] <- "category"
+
+volcano_df <- enrichment_res %>%
+  filter(false.discovery.rate < 0.1) %>%
+  mutate(
+    signed_score = if_else(direction == "top", -enrichment.score, enrichment.score),
+    neg_log10_fdr = -log10(false.discovery.rate)
+  ) %>%
+  filter(enrichment.score < 4)
+
+p <- ggplot(volcano_df, aes(x = signed_score, y = neg_log10_fdr)) +
+  geom_hline(yintercept = -log10(0.01), linetype = "dashed", color = "grey60") +
+  geom_vline(xintercept = 0, linetype = "dashed", color = "grey60") +
+  geom_point(size = 2) +
+  geom_text_repel(
+    data = volcano_df %>% filter(false.discovery.rate < 0.001),
+    aes(label = term.description), size = 1.8, max.overlaps = 10,
+    min.segment.length = 0, segment.color = "grey40", segment.size = 0.3,
+    box.padding = 0.3
+  ) +
+  labs(
+    x = "Signed enrichment score",
+    y = expression(-log[10]("FDR"))
+  )
+
+p
+
+ggsave(file.path(my_params$output_dir, "decoupled_HFPEF_v_noHFPEF_string_enrichment_volcano.pdf"), p, width = 1.8, height = 1.4)
+ggsave(file.path(my_params$output_dir, "decoupled_HFPEF_v_noHFPEF_string_enrichment_volcano.png"), p, width = 1.8, height = 1.4, dpi = 300)
+```
+
+## Decoupling in Type1s vs Type1
+
+```{r}
+decoupling_stats <- read.csv("/scratch/cgates_root/cgates1/ncarruth/multivelo/multivelovae/multiome/output/Multiome/07_15_2026/Type1s_v_Type1_HFPEF_and_noHFPEF/Multiome_coupling_decoupling_fractions_vae.csv")
+
+decoupling_ranked <- decoupling_stats %>%
+  arrange(desc(frac_decoupled_low_transcription_diff)) %>%
+  mutate(rank = row_number())
+
+list_n <- nrow(decoupling_ranked)
+```
+
+```{r fig.width=6, fig.height=3}
+chromatin_reg_genes <- enrichment_res %>%
+  filter(term.description == "Chromatin regulator") %>%
+  pull(matching.proteins.in.your.input..labels.) %>%
+  strsplit(",") %>%
+  unlist()
+
+rank_df <- decoupling_ranked %>%
+  mutate(is_chromatin_reg = gene %in% chromatin_reg_genes) %>%
+  arrange(is_chromatin_reg)
+
+top3_chromatin_reg <- rank_df %>%
+  filter(is_chromatin_reg) %>%
+  slice_min(rank, n = 3)
+
+p <- ggplot(rank_df, aes(x = rank, y = frac_decoupled_low_transcription_diff)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_point(size = 1, color = "grey70") +
+  geom_point(data = rank_df %>% filter(is_chromatin_reg), pch = 21, fill = "#D55E00", color = "black", size = 3) +
+  geom_text_repel(data = top3_chromatin_reg, aes(label = gene), color = "black", size = 2.2,
+                   nudge_x = 1000 - top3_chromatin_reg$rank, direction = "y", hjust = 0,
+                   ylim = c(0, NA), min.segment.length = 0) +
+  labs(
+    title = "Chromatin regulator",
+    x = "Rank",
+    y = "Difference in priming\nfraction, Type1s vs Type1"
+  )
+
+p
+
+ggsave(file.path(my_params$output_dir, "supplemental_string_chromatin_regulator_rank.pdf"), p, width = 2, height = 1.2)
+ggsave(file.path(my_params$output_dir, "supplemental_string_chromatin_regulator_rank.png"), p, width = 2, height = 1.2, dpi = 300)
+```
+
+## Just to see look at the same pathway in HFPEF vs noHFPEF
+
+```{r fig.width=6, fig.height=3}
+decoupling_stats <- read.csv("/scratch/cgates_root/cgates1/ncarruth/multivelo/multivelovae/multiome/output/Multiome/07_28_2026/HFPEFfollowup_v_HFPEF_Type_1_Type_1s/Multiome_coupling_decoupling_fractions_vae.csv")
+
+decoupling_ranked <- decoupling_stats %>%
+  arrange(desc(frac_decoupled_low_transcription_diff)) %>%
+  mutate(rank = row_number())
+
+list_n <- nrow(decoupling_ranked)
+
+chromatin_reg_genes <- enrichment_res %>%
+  filter(term.description == "Chromatin regulator") %>%
+  pull(matching.proteins.in.your.input..labels.) %>%
+  strsplit(",") %>%
+  unlist()
+
+rank_df <- decoupling_ranked %>%
+  mutate(is_chromatin_reg = gene %in% chromatin_reg_genes) %>%
+  arrange(is_chromatin_reg)
+
+top3_chromatin_reg <- rank_df %>%
+  filter(is_chromatin_reg) %>%
+  slice_min(rank, n = 3)
+
+p <- ggplot(rank_df, aes(x = rank, y = frac_decoupled_low_transcription_diff)) +
+  geom_hline(yintercept = 0, linetype = "dashed", color = "grey50") +
+  geom_point(size = 1, color = "grey70") +
+  geom_point(data = rank_df %>% filter(is_chromatin_reg), pch = 21, fill = "#D55E00", color = "black", size = 3) +
+  geom_text_repel(data = top3_chromatin_reg, aes(label = gene), color = "black", size = 2.2,
+                   nudge_x = 1000 - top3_chromatin_reg$rank, direction = "y", hjust = 0,
+                   ylim = c(0, NA), min.segment.length = 0) +
+  labs(
+    title = "Chromatin regulator",
+    x = "Rank",
+    y = "Difference in priming fraction,\nHFPEF vs Healthy Control"
+  )
+
+p
+
+ggsave(file.path(my_params$output_dir, "supplemental_string_chromatin_regulator_rank_HFPEF_v_noHFPEF.pdf"), p, width = 2, height = 1.2)
+ggsave(file.path(my_params$output_dir, "supplemental_string_chromatin_regulator_rank_HFPEF_v_noHFPEF.png"), p, width = 2, height = 1.2, dpi = 300)
+```
+
+```{r fig.width=3, fig.height=2.5}
+ks_res <- ks.test(
+  rank_df %>% filter(is_chromatin_reg) %>% pull(frac_decoupled_low_transcription_diff),
+  rank_df %>% filter(!is_chromatin_reg) %>% pull(frac_decoupled_low_transcription_diff)
+)
+ks_res
+
+p <- ggplot(rank_df, aes(x = frac_decoupled_low_transcription_diff, color = is_chromatin_reg)) +
+  stat_ecdf(geom = "step", linewidth = 0.5) +
+  scale_color_manual(
+    values = c(`FALSE` = "grey50", `TRUE` = "#D55E00"),
+    labels = c(`FALSE` = "Other", `TRUE` = "Chromatin regulator"),
+    name = NULL
+  ) +
+  labs(
+    title = paste0("KS test p = ", signif(ks_res$p.value, 3)),
+    x = "Difference in priming fraction,\nHFPEF vs Healthy Control",
+    y = "ECDF"
+  ) +
+  theme(legend.position = "bottom")
+
+p
+
+ggsave(file.path(my_params$output_dir, "supplemental_string_chromatin_regulator_ecdf_HFPEF_v_noHFPEF.pdf"), p, width = 2.2, height = 2)
+ggsave(file.path(my_params$output_dir, "supplemental_string_chromatin_regulator_ecdf_HFPEF_v_noHFPEF.png"), p, width = 2.2, height = 2, dpi = 300)
+```
