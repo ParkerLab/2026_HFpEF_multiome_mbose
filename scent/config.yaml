@@ -1,0 +1,34 @@
+# Parameters for the SCENT gene-peak link pipeline.
+# Pass with: nextflow run main.nf -params-file config.yaml
+
+# ATAC peak x nucleus counts as a SingleCellExperiment .rda. This is the object
+# built by the `convert` step of the differential accessibility pipeline
+# (../glmm), reused here rather than rebuilt.
+input_atac: "data/coarse.clust.counts.rda"
+
+# RNA counts for the same nuclei, as a Seurat object.
+input_rna: "data/rnaobj-full.Rds"
+
+# Per-nucleus metadata. Beyond the model covariates (age, sex,
+# rna_fraction_mitochondrial, atac_tss_enrichment, logrnaumis) this must carry a
+# `cell` column matching the matrix column names, a `coarse.clust` column, and
+# one-hot encoded columns for every batch, condition group and sample, since
+# fastglm takes only numeric predictors.
+input_meta: "data/nuclei_atac_metadata.tsv"
+
+# [glob, suffix to strip] -- candidate gene-peak pairs per cluster, two columns
+# (gene, peak). The remaining filename prefix is used as the cluster name.
+input_gene_peak: ["data/gene_peak/*.gp.tsv", ".gp.tsv"]
+
+clusters: ["Type_1", "Type_2", "Endothelial", "FAP", "NMJ", "Immune"]
+
+# Number of chunks to split each cluster's candidate pairs into, i.e. how many
+# parallel jobs. Scaled to the number of pairs, which ranges from tens to ~100k.
+cluster_splits:
+  Type_1: 1000
+  Type_2: 800
+  FAP: 25
+  NMJ: 20
+  Endothelial: 10
+  Immune: 4
+  Adipocyte: 1

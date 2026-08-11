@@ -1,0 +1,30 @@
+# Software versions used for the published analysis.
+#
+# R is executed inside a Singularity container (passed to the pipeline as
+# --container_r); the versions below are what was loaded at runtime.
+
+Nextflow        21.04.1+
+R               4.3.1
+Bioconductor    3.18
+
+# --- SCENT ------------------------------------------------------------------
+# NOT the upstream release. Install the fork at the commit below, which provides
+# SCENT_algorithm_fast(); see README.md.
+#   remotes::install_github("arushiv/SCENT", ref = "dcf4ffc")
+SCENT                   1.0.1   (arushiv/SCENT @ dcf4ffc)
+fastglm                 0.0.3
+
+# --- R ----------------------------------------------------------------------
+Seurat                  5.0.1
+SummarizedExperiment    1.32.0
+Matrix                  1.6-4
+lme4                    1.1-35.5
+MASS                    7.3-54
+boot                    1.3-28
+Hmisc                   5.2-1
+R.utils                 2.12.3
+data.table              1.14.10
+stringr                 1.5.1
+dplyr                   1.1.4
+glue                    1.8.0
+optparse                1.6.6
