@@ -1,0 +1,47 @@
+# Nextflow
+work/
+.nextflow/
+.nextflow.log*
+trace.txt*
+report.html*
+timeline.html*
+
+# Pipeline inputs and outputs -- code only in this repo
+data/
+results/
+figures/
+
+# ...except the trait name lookup, which ships with the fgwas pipeline.
+# The directory has to be re-included before the file, since git will not
+# descend into an excluded directory to find a negated pattern inside it.
+!fgwas/data/
+fgwas/data/*
+!fgwas/data/trait_metadata.tsv
+
+# Scheduler logs
+*-*.log
+*-*.err
+slurm-*.out
+
+# Notebooks
+.ipynb_checkpoints/
+
+# R
+.Rhistory
+.RData
+.Rproj.user/
+*.Rproj
+
+# Python
+__pycache__/
+*.py[cod]
+*.egg-info/
+.venv/
+
+# Editor / OS
+.DS_Store
+*~
+*.swp
+
+# NFS silly-rename artifacts
+.nfs*
