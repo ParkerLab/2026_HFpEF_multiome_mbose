@@ -1,0 +1,18 @@
+# Software versions used for the published analysis.
+#
+# Unlike the other pipelines here, these processes run on the host rather than
+# in a container, so fgwas and bedtools must be on PATH.
+
+Nextflow        19.04.1+
+fgwas           0.3.6
+bedtools        2.28.0
+
+# --- Python (bin/compile_single.py) -----------------------------------------
+Python          3.7.3
+pandas          1.2.3
+numpy           1.21.6
+
+# --- R (bin/plot_single.R) --------------------------------------------------
+ggplot2         3.2.1
+cowplot         1.0.0
+glue            1.6.2

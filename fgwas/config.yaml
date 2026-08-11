@@ -1,0 +1,24 @@
+# Parameters for the fGWAS enrichment pipeline.
+# Pass with: nextflow run main.nf -params-file config.yaml
+
+# [glob, suffix to strip] -- the remaining filename prefix is used as the trait
+# name, and must match the `trait` column of the trait metadata table.
+
+# fGWAS-format summary statistics, one per trait.
+gwas: ["data/sumstats_formatted/*.sumstats.txt", ".sumstats.txt"]
+
+# The same SNPs as BED, used for annotation overlap. Must be in the same row
+# order as the .txt above -- the overlap columns are pasted on positionally.
+gwas_beds: ["data/sumstats_formatted/*.sumstats.bed", ".sumstats.bed"]
+
+# Annotation BED files. Each is fitted separately, and the filename prefix
+# becomes the annotation name in the results.
+annotations: ["data/annotations/*.bed", ".bed"]
+
+# Maps trait ID to a display name for the plots. Defaults to the copy shipped
+# with the pipeline (see nextflow.config); uncomment to point at your own.
+# trait_metadata: "data/trait_metadata.tsv"
+
+# "gwas" for a genome-wide scan, "eqtl" to pass -fine to fgwas for
+# fine-mapping-style input.
+type: "gwas"
