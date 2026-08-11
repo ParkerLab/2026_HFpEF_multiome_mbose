@@ -1,0 +1,50 @@
+# Parameters for the differential accessibility GLMM pipeline.
+# Pass with: nextflow run main.nf -params-file config.yaml
+
+# [glob, suffix to strip] -- the remaining prefix keys the file to its cluster
+# annotation, so "pf.coarse.clust.batch.repq0.05.peak_mat.h5ad" -> "coarse.clust".
+atac_counts:  ["data/*coarse.clust.batch.repq0.05.peak_mat.h5ad", ".batch.repq0.05.peak_mat.h5ad"]
+merged_peaks: ["data/*coarse.clust.batch.repq0.05.merged_peaks.tsv", ".batch.repq0.05.merged_peaks.tsv"]
+
+# Per-nucleus metadata. Must contain: library, atac (barcode), age, study.
+# The h5ad obs table supplies group, batch, sex_label, samp and the cluster column.
+metadata: "data/nuclei_atac.tsv"
+
+# "reference:alternate". The coefficient reported is for the alternate level.
+contrasts:
+  - "No-HFPEF:HFPEF"
+  - "HFPEF:HFPEF-followup"
+
+# Contrast fit with the paired model (donor as fixed effect on the paired subset).
+paired_contrast: "HFPEF:HFPEF-followup"
+
+# Donors with both a baseline and a follow-up biopsy carry this `study` value.
+paired_study: "SECRETII"
+
+# Samples dropped per contrast. 6721-NM-56 is a second sample from the same
+# individual as 6721-NM-17, which would otherwise break the independence
+# assumption of the unpaired model.
+exclude_samples:
+  "No-HFPEF:HFPEF": ["6721-NM-56"]
+
+# Cluster annotation to test, and the clusters within it.
+cluster_kind: ["coarse.clust"]
+
+clusters:
+  coarse.clust: ['Type_1', 'Type_2', 'Endothelial', 'FAP', 'NMJ', 'Immune',
+                 'Neuronal', 'Satellite', 'Smooth_muscle', 'Adipocyte']
+
+# Number of peak chunks to split each cluster into, i.e. how many parallel jobs.
+# Scaled to the number of peaks called in the cluster; abundant fibre types need
+# the most.
+cluster_splits:
+  Type_1: 200
+  Type_2: 200
+  Endothelial: 50
+  FAP: 50
+  NMJ: 19
+  Immune: 5
+  Neuronal: 2
+  Satellite: 2
+  Smooth_muscle: 1
+  Adipocyte: 1
