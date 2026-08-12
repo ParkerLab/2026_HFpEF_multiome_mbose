@@ -59,7 +59,7 @@ nextflow -C nextflow.config run main.nf \
     -params-file config.yaml \
     -profile slurm \
     --slurm_account <allocation> \
-    --container_r /path/to/rstudio.sif \
+    --container_r /path/to/hfpef-multiome.sif \
     -resume
 ```
 
@@ -77,7 +77,16 @@ treating the concatenated output as complete.
 
 ### Software
 
-R is executed inside a Singularity container, passed as `--container_r`.
+R is executed inside a Singularity container, passed as `--container_r`. The
+environment is published as
+[`arushi98/hfpef-multiome:1.0`](https://hub.docker.com/r/arushi98/hfpef-multiome),
+which already includes the SCENT fork above; build the `.sif` once with
+
+```bash
+singularity build hfpef-multiome.sif docker://arushi98/hfpef-multiome:1.0
+```
+
+See [`../docker`](../docker) for what it contains and how to rebuild it.
 `requirements.txt` lists the versions the published analysis ran with.
 Nextflow >= 21.04.1.
 

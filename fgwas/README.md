@@ -68,6 +68,11 @@ Unlike the other pipelines here, these processes run **on the host, not in a
 container** — `fgwas` and `bedtools` must be on `PATH`. See `requirements.txt`
 for the versions used.
 
+Both binaries are also present in the shared image,
+[`arushi98/hfpef-multiome:1.0`](https://hub.docker.com/r/arushi98/hfpef-multiome),
+if you would rather not install them; see [`../docker`](../docker) for how to
+run the pipeline inside it.
+
 ## Outputs
 
 | Path | |

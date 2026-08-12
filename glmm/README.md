@@ -58,7 +58,7 @@ nextflow -C nextflow.config run main.nf \
     -params-file config.yaml \
     -profile slurm \
     --slurm_account <allocation> \
-    --container_r /path/to/rstudio.sif \
+    --container_r /path/to/hfpef-multiome.sif \
     -resume
 ```
 
@@ -72,7 +72,16 @@ concatenated afterwards. Set every cluster to `1` to disable chunking.
 ### Software
 
 All R is executed inside a Singularity container, passed to the pipeline as
-`--container_r`. `requirements.txt` lists the versions the published analysis
+`--container_r`. The environment is published as
+[`arushi98/hfpef-multiome:1.0`](https://hub.docker.com/r/arushi98/hfpef-multiome);
+build the `.sif` once with
+
+```bash
+singularity build hfpef-multiome.sif docker://arushi98/hfpef-multiome:1.0
+```
+
+See [`../docker`](../docker) for what it contains and how to rebuild it.
+`requirements.txt` lists the versions the published analysis
 ran with: R 4.3.1 / Bioconductor 3.18 / python 3.8, `glmmTMB` 1.1.10 on `TMB`
 1.9.15 and `Matrix` 1.6-4, `lmtest` 0.9-40, `SingleCellExperiment` 1.24.0,
 `zellkonverter` 1.12.1 and `anndata` 0.9.2. Nextflow >= 21.04.1.

@@ -15,7 +15,9 @@
 #   sbatch /path/to/scent/run.sh
 #
 # Requires nextflow and singularity on PATH, and a container with the R stack
-# including the modified SCENT (see README), pointed at by --container_r.
+# including the modified SCENT (see ../docker), pointed at by --container_r:
+#
+#   singularity build hfpef-multiome.sif docker://arushi98/hfpef-multiome:1.0
 
 set -euo pipefail
 
@@ -28,6 +30,6 @@ nextflow -C "${PIPELINE_DIR}/nextflow.config" run "${PIPELINE_DIR}/main.nf" \
 	-params-file "${CONFIG}" \
 	-profile slurm \
 	--slurm_account CHANGEME \
-	--container_r /path/to/rstudio.sif \
+	--container_r /path/to/hfpef-multiome.sif \
 	-resume \
 	-with-trace trace.txt
